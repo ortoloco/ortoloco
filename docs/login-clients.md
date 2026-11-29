@@ -157,6 +157,26 @@ my.ortoloco (*Groups* in the Django admin):
 
 Groups are synchronized at login only.
 
+### Removing access
+
+The groups are only checked when somebody logs in with my.ortoloco. Removing a member from the groups, or a member
+leaving the coop, does not end their access to Nextcloud:
+
+- **App passwords** of the desktop and mobile clients (sync, WebDAV) and app passwords created under *Security* keep
+  working, Nextcloud only checks that the account is enabled.
+- **Browser sessions** stay logged in (*remember me*, set by Social Login).
+- **Password reset:** the accounts have a random password, but *Forgot password?* on the login form would send a reset
+  link to the email of the account, and the person could log in with a password, without my.ortoloco. Disable it in
+  the `config.php` of Nextcloud (the local admin account uses `occ user:resetpassword`):
+
+  ```php
+  'lost_password_link' => 'disabled',
+  ```
+
+Therefore **disable the Nextcloud account** when somebody leaves or loses the cloud groups: *Accounts* → account →
+*Disable*, or `occ user:disable my.ortoloco-<member id>`. It blocks the web, app passwords and sync at once, files and
+shares are kept. If the person gets access again, enable the account by hand: Social Login does not enable it.
+
 ## WordPress
 
 A WordPress instance can be used in two ways:
