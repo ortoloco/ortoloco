@@ -1,4 +1,5 @@
 from django.urls import include, path
+from oauth2_provider import urls as oauth2_urls
 from django.contrib import admin
 import debug_toolbar
 from .views import Custom500View
@@ -12,7 +13,11 @@ urlpatterns = [
     path('__debug__/', include(debug_toolbar.urls)),
 
     # django-oauth-toolkit
-    path('o/', include('oauth2_provider.urls', namespace='oauth2_provider')),
+    # without the pages to register and manage applications: only admins add them in the django admin
+    path('o/', include((
+        oauth2_urls.metadata_urlpatterns + oauth2_urls.base_urlpatterns + oauth2_urls.oidc_urlpatterns,
+        'oauth2_provider',
+    ), namespace='oauth2_provider')),
 
     # juntagrico
     path('', include('juntagrico.urls')),

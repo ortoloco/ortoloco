@@ -11,8 +11,9 @@ Once in my.ortoloco: code, key and the fields every application shares. The serv
 
 ### Settings
 
-`ortoloco/settings.py`: `oauth2_provider` in `INSTALLED_APPS`, `path('o/', include('oauth2_provider.urls'))` in
-`ortoloco/urls.py` and:
+`ortoloco/settings.py`: `oauth2_provider` in `INSTALLED_APPS`, the urls of django-oauth-toolkit under `o/` in
+`ortoloco/urls.py` without the pages to register and manage applications (members could register their own
+applications, only admins add them in the Django admin), and:
 
 | Setting | Value | Why |
 |---|---|---|
