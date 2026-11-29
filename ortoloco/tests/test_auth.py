@@ -35,9 +35,12 @@ class LoginLockoutTests(OrtolocoTestCase):
             member.user.set_password(cls.password)
             member.user.save()
 
-    def login(self, member, password, ip='203.0.113.7'):
+    def login(self, member, password, ip='203.0.113.7', username=None, forwarded_for=None):
         self.client.logout()
-        self.client.post('/accounts/login/', {'username': member.email, 'password': password}, REMOTE_ADDR=ip)
+        headers = {'HTTP_X_FORWARDED_FOR': forwarded_for} if forwarded_for else {}
+        self.client.post(
+            '/accounts/login/', {'username': username or member.email, 'password': password}, REMOTE_ADDR=ip, **headers,
+        )
         return '_auth_user_id' in self.client.session
 
     def lock_out_victim(self):
@@ -62,3 +65,37 @@ class LoginLockoutTests(OrtolocoTestCase):
     def test_same_user_on_other_ip_can_log_in(self):
         self.lock_out_victim()
         self.assertTrue(self.login(self.victim, self.password, ip='198.51.100.23'))
+
+    def test_other_spelling_of_email_is_locked_too(self):
+        # the login accepts the email in any case: every spelling must not get its own failure limit
+        self.lock_out_victim()
+        for username in (self.victim.email.upper(), f' {self.victim.email.title()} '):
+            with self.subTest(username=username):
+                self.assertFalse(self.login(self.victim, self.password, username=username))
+
+    def test_forged_forwarded_for_is_locked_too(self):
+        # behind nginx: the client can add entries to X-Forwarded-For, only the last one comes from nginx
+        nginx = '10.0.0.2'
+        for _ in range(settings.AXES_FAILURE_LIMIT):
+            self.assertFalse(self.login(self.victim, 'wrong', ip=nginx, forwarded_for='203.0.113.7'))
+        forged = '198.51.100.1, 203.0.113.7'
+        self.assertFalse(self.login(self.victim, self.password, ip=nginx, forwarded_for=forged))
+        # a really different address can still log in
+        self.assertTrue(self.login(self.victim, self.password, ip=nginx, forwarded_for='198.51.100.23'))
+
+
+class SecuritySettingsTests(OrtolocoTestCase):
+    def test_no_application_registration_by_members(self):
+        # members could register applications with the password grant (password checks at /o/token/)
+        # or ask other members for their data on a consent page of my.ortoloco
+        self.client.force_login(self.member.user)
+        for url in ('/o/applications/', '/o/applications/register/', '/o/authorized_tokens/', '/o/register/'):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_no_framing(self):
+        self.assertEqual(self.client.get('/accounts/login/')['X-Frame-Options'], 'DENY')
+
+    def test_cookies_only_over_https(self):
+        self.assertTrue(settings.SESSION_COOKIE_SECURE)
+        self.assertTrue(settings.CSRF_COOKIE_SECURE)

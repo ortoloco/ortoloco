@@ -6,7 +6,7 @@ from datetime import timedelta
 """
     General Settings
 """
-DEBUG = os.environ.get("JUNTAGRICO_DEBUG", "True") == "True"
+DEBUG = os.environ.get("JUNTAGRICO_DEBUG", "False") == "True"
 
 ALLOWED_HOSTS = ['my.ortoloco.ch', '127.0.0.1']
 
@@ -24,6 +24,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LOGIN_REDIRECT_URL = "/"
+
+# cookies only over https, not on the local development server
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 
 # Python dotted path to the WSGI application used by Django's runserver.
 WSGI_APPLICATION = 'ortoloco.wsgi.application'
@@ -79,6 +82,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'juntagrico.middleware.RequirePasswordChangeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -127,10 +131,9 @@ AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
 # record failed attempts only (needed for the lockout): no access log of successful logins and logouts
 AXES_DISABLE_ACCESS_LOG = True
 AXES_VERBOSE = False
-AXES_IPWARE_META_PRECEDENCE_ORDER = [
-    'HTTP_X_FORWARDED_FOR',
-    'REMOTE_ADDR',
-    ]
+# all spellings of an email count together, the ip address is the one nginx saw (ortoloco/login_protection.py)
+AXES_USERNAME_CALLABLE = 'ortoloco.login_protection.lockout_username'
+AXES_CLIENT_IP_CALLABLE = 'ortoloco.login_protection.lockout_ip'
 
 """
     Email Settings

@@ -20,7 +20,7 @@ Environment variables
 | Variable | Purpose |
 |---|---|
 | `JUNTAGRICO_SECRET_KEY` | Django secret key |
-| `JUNTAGRICO_DEBUG` | `True` or `False`. **Defaults to `True`**: must be `False` in production |
+| `JUNTAGRICO_DEBUG` | `True` for development (also allows cookies over http). Defaults to `False` |
 | `JUNTAGRICO_DATABASE_ENGINE`, `_NAME`, `_USER`, `_PASSWORD`, `_HOST`, `_PORT` | database, sqlite `ortoloco.db` if not set |
 | `JUNTAGRICO_EMAIL_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_TLS`, `_SSL` | SMTP server |
 | `JUNTAGRICO_EMAIL_WHITELISTED1`, `…2`, … | with `DEBUG`, emails are only sent to these addresses (and `JUNTAGRICO_EMAIL_USER`) |
