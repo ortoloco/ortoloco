@@ -15,5 +15,7 @@ class OrtolocoOAuth2Validator(OAuth2Validator):
             'given_name': lambda request: request.user.member.first_name,
             'family_name': lambda request: request.user.member.last_name,
             'email': lambda request: request.user.member.email,
+            # juntagrico resets confirmed when the email changes, until the link in the confirmation mail is opened
+            'email_verified': lambda request: request.user.member.confirmed,
             'groups': lambda request: list(request.user.groups.values_list('name', flat=True)),
         }

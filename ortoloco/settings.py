@@ -41,11 +41,9 @@ OAUTH2_PROVIDER = {
         'email': 'E-Mail-Adresse',
         'groups': 'Gruppen',
         'member_id': 'Mitgliedernummer',
-        # legacy, only for /nextcloud/profile/
-        'nextcloud': 'Name, E-Mail-Adresse, Gruppen und Mitgliedernummer für Nextcloud',
     },
-    # for clients that request no scope. The default are all scopes: openid fails without algorithm, like for nextcloud
-    'DEFAULT_SCOPES': ['nextcloud'],
+    # for clients that request no scope, instead of all scopes
+    'DEFAULT_SCOPES': ['openid'],
     'PKCE_REQUIRED': False,
     'OAUTH2_VALIDATOR_CLASS': 'ortoloco.oauth_validator.OrtolocoOAuth2Validator',
     'OIDC_ENABLED': bool(OIDC_RSA_PRIVATE_KEY),

@@ -1,9 +1,11 @@
 """
 Login of other services with my.ortoloco, replayed as the services do it. See docs/login-clients.md.
 
-- Nextcloud (cloud.ortoloco.ch): OAuth2 with django-oauth-toolkit, profile and groups from /nextcloud/profile/
+- Nextcloud (cloud.ortoloco.ch): OAuth2 with django-oauth-toolkit, profile and groups from /o/userinfo/
 - WordPress instances: OpenID Connect with the plugin "OpenID Connect Generic Client" and django-oauth-toolkit (/o/)
 """
+import base64
+import hashlib
 import json
 from urllib.parse import parse_qs, urlparse
 
@@ -50,7 +52,7 @@ class NextcloudLoginTests(LoginClientTestCase):
     """
     redirect_uri = 'https://cloud.ortoloco.ch/apps/sociallogin/custom_oauth2/my.ortoloco'
     client_secret = 'nextcloud-test-secret'
-    scope = 'nextcloud'
+    scope = 'openid profile email groups member_id'  # setting of Social Login
 
     @classmethod
     def setUpTestData(cls):
@@ -62,13 +64,21 @@ class NextcloudLoginTests(LoginClientTestCase):
             client_secret=cls.client_secret,
             hash_client_secret=True,
             user=cls.admin.user,
-            redirect_uris='https://cloud.ortoloco.ch/index.php/apps/sociallogin/custom_oauth2/my.ortoloco '
-                          + cls.redirect_uri,
+            redirect_uris=cls.redirect_uri,
             client_type=Application.CLIENT_CONFIDENTIAL,
             authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
             skip_authorization=True,
-            algorithm=Application.NO_ALGORITHM,
+            algorithm=Application.RS256_ALGORITHM,  # needed for the scope openid
         )
+        # member id and user id must differ to notice a mix-up
+        User.objects.create_user('without_member')
+        cls.nextcloud_member = cls.create_member('nextcloud@example.org')
+        cls.nextcloud_member.user.groups.add(Group.objects.get(name='Betriebsgruppe'))
+
+    def setUp(self):
+        super().setUp()
+        self.assertNotEqual(self.nextcloud_member.pk, self.nextcloud_member.user.pk)
+        self.client.force_login(self.nextcloud_member.user)
 
     def authorize(self):
         # without PKCE (code_challenge), like Social Login
@@ -92,23 +102,35 @@ class NextcloudLoginTests(LoginClientTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return json.loads(response.content)
 
+    def get_userinfo(self, token):
+        # profile url of Social Login
+        response = self.client.get('/o/userinfo/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
     def test_login(self):
         token = self.get_token(self.authorize())
-        self.assertEqual(token['scope'], 'nextcloud')
-        response = self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
-        self.assertEqual(response.status_code, 200)
-        profile = json.loads(response.content)
-        self.assertEqual(profile['email'], self.member.email)
-        self.assertEqual(profile['displayName'], f'{self.member.first_name} {self.member.last_name}')
-        # Nextcloud maps the groups from "roles"
-        self.assertEqual(profile['roles'], ['Betriebsgruppe'])
+        self.assertEqual(token['scope'], self.scope)
+        userinfo = self.get_userinfo(token)
+        member = self.nextcloud_member
+        # Social Login (custom OAuth2) takes "id" before "sub": the accounts in Nextcloud are named after the member id
+        self.assertEqual(userinfo['id'], member.pk)
+        self.assertEqual(userinfo['sub'], str(member.user.pk))
+        self.assertEqual(userinfo['email'], member.email)
+        # display name claim
+        self.assertEqual(userinfo['name'], f'{member.first_name} {member.last_name}')
+        # groups claim
+        self.assertEqual(userinfo['groups'], ['Betriebsgruppe'])
+
+    def test_without_member_id_scope(self):
+        # without the scope member_id there is no "id": Social Login would take "sub" and mix up the accounts
+        self.scope = 'openid profile email groups'
+        self.assertNotIn('id', self.get_userinfo(self.get_token(self.authorize())))
 
     def test_login_without_scope(self):
         self.scope = None
         token = self.get_token(self.authorize())
-        self.assertEqual(token['scope'], 'nextcloud')
-        response = self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(token['scope'], 'openid')
 
     def test_pkce_not_required(self):
         # Social Login does not send a code_challenge: PKCE_REQUIRED (default True) must stay False
@@ -123,34 +145,10 @@ class NextcloudLoginTests(LoginClientTestCase):
         })
         self.assertEqual(response.status_code, 401)
 
-    def test_userinfo_instead_of_profile(self):
-        # possible replacement of /nextcloud/profile/: same account ids, as Social Login (OAuth2) uses "id" before "sub"
-        self.application.algorithm = self.application.RS256_ALGORITHM
-        self.application.save()
-        self.scope = 'openid profile email groups member_id'
-        # member id and user id must differ to notice a mix-up
-        User.objects.create_user('without_member')
-        member = self.create_member('other@example.org')
-        member.user.groups.add(Group.objects.get(name='Betriebsgruppe'))
-        self.assertNotEqual(member.pk, member.user.pk)
-        self.client.force_login(member.user)
-
-        token = self.get_token(self.authorize())
-        header = {'HTTP_AUTHORIZATION': f'Bearer {token["access_token"]}'}
-        # scope nextcloud is only needed for the profile
-        self.assertEqual(self.client.get('/nextcloud/profile/', **header).status_code, 403)
-        userinfo = self.client.get('/o/userinfo/', **header).json()
-        self.assertEqual(userinfo['id'], member.pk)
-        self.assertEqual(userinfo['sub'], str(member.user.pk))
-        self.assertEqual(userinfo['email'], member.email)
-        self.assertEqual(userinfo['name'], f'{member.first_name} {member.last_name}')
-        self.assertEqual(userinfo['groups'], ['Betriebsgruppe'])
-
-    def test_token_for_profile_only(self):
+    def test_token_is_no_login(self):
         # an access token must not log in on other pages: services could act as their users
         token = self.get_token(self.authorize())
         header = {'HTTP_AUTHORIZATION': f'Bearer {token["access_token"]}'}
-        self.assertEqual(self.client.get('/nextcloud/profile/', **header).status_code, 200)
         self.assertEqual(self.client.get('/my/profile', **header).status_code, 302)
         self.assertEqual(self.client.get('/admin/', **header).status_code, 302)
         self.client.post('/accounts/login/', {'username': 'x', 'password': 'x'}, **header)
@@ -158,14 +156,13 @@ class NextcloudLoginTests(LoginClientTestCase):
 
     def test_invalid_token(self):
         self.client.logout()
-        self.assertEqual(
-            self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION='Bearer invalid').status_code, 403)
-        self.assertEqual(self.client.get('/nextcloud/profile/').status_code, 403)
+        self.assertEqual(self.client.get('/o/userinfo/', HTTP_AUTHORIZATION='Bearer invalid').status_code, 401)
+        self.assertEqual(self.client.get('/o/userinfo/').status_code, 401)
 
     def test_unknown_redirect_uri(self):
         response = self.client.get('/o/authorize/', {
             'response_type': 'code', 'client_id': self.application.client_id,
-            'redirect_uri': 'https://evil.example.org/', 'scope': 'nextcloud',
+            'redirect_uri': 'https://evil.example.org/', 'scope': self.scope,
         })
         self.assertNotEqual(response.status_code, 302)
 
@@ -193,6 +190,8 @@ class WordPressOpenIDConnectTests(LoginClientTestCase):
         )
         application.full_clean()
         application.save()
+        cls.member.confirmed = True  # email confirmed with the link in the confirmation mail
+        cls.member.save()
 
     def login(self, scope='openid email profile', **params):
         response = self.client.get('/o/authorize/', {
@@ -256,8 +255,22 @@ class WordPressOpenIDConnectTests(LoginClientTestCase):
             'given_name': self.member.first_name,
             'family_name': self.member.last_name,
             'email': self.member.email,
+            'email_verified': True,
             'groups': ['Betriebsgruppe'],
         })
+
+    def test_email_verified(self):
+        # the plugin links existing WordPress accounts by email only if email_verified is true ("Link Existing Users")
+        self.assertIs(self.verified_id_token(self.login())['email_verified'], True)
+        # a changed email is unconfirmed until the link in the confirmation mail is opened, the member stays logged in
+        self.member.email = 'changed@example.org'
+        self.member.save()
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.confirmed)
+        self.client.force_login(self.member.user)
+        tokens = self.login()
+        self.assertIs(self.verified_id_token(tokens)['email_verified'], False)
+        self.assertIs(self.userinfo(tokens)['email_verified'], False)
 
     def test_groups_in_id_token(self):
         # Nextcloud Social Login reads the groups of OpenID Connect providers from the id token
@@ -267,9 +280,28 @@ class WordPressOpenIDConnectTests(LoginClientTestCase):
     def test_token_is_no_login(self):
         tokens = self.login()
         header = {'HTTP_AUTHORIZATION': f'Bearer {tokens["access_token"]}'}
-        for url, code in (('/my/profile', 302), ('/admin/', 302), ('/nextcloud/profile/', 403)):
+        for url, code in (('/my/profile', 302), ('/admin/', 302)):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url, **header).status_code, code)
+
+    def test_pkce(self):
+        # plugin setting "Use PKCE": optional, checked when sent
+        verifier = 'wordpress-pkce-verifier-' * 3
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        for code_verifier, status in ((verifier, 200), ('wrong-verifier-' * 4, 400)):
+            with self.subTest(status=status):
+                self.client.force_login(self.member.user)
+                response = self.client.get('/o/authorize/', {
+                    'response_type': 'code', 'client_id': self.client_id, 'redirect_uri': self.redirect_uri,
+                    'scope': 'openid', 'code_challenge': challenge, 'code_challenge_method': 'S256',
+                })
+                self.client.logout()
+                response = self.client.post('/o/token/', {
+                    'grant_type': 'authorization_code', 'code': query(response['Location'])['code'],
+                    'redirect_uri': self.redirect_uri, 'client_id': self.client_id,
+                    'client_secret': self.client_secret, 'code_verifier': code_verifier,
+                })
+                self.assertEqual(response.status_code, status)
 
     def test_wrong_secret(self):
         response = self.client.get('/o/authorize/', {

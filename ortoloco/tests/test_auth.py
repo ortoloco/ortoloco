@@ -10,11 +10,11 @@ from ortoloco.tests import OrtolocoTestCase
 class AuthenticationTests(TestCase):
     def test_authenticate_without_credentials_and_users_without_member(self):
         # OAuth2TokenMiddleware calls authenticate without credentials. With several users without member
-        # juntagrico < 2.1.1 raised MultipleObjectsReturned (production error on /nextcloud/profile)
+        # juntagrico < 2.1.1 raised MultipleObjectsReturned (production error 2026-11)
         User.objects.create_user('orphan_1')
         User.objects.create_user('orphan_2')
         # axes needs a request
-        self.assertIsNone(authenticate(request=RequestFactory().get('/nextcloud/profile/')))
+        self.assertIsNone(authenticate(request=RequestFactory().get('/o/userinfo/')))
 
 
 class LoginLockoutTests(OrtolocoTestCase):

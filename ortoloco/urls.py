@@ -1,7 +1,7 @@
 from django.urls import include, path
 from django.contrib import admin
 import debug_toolbar
-from .views import Custom500View, nextcloud_profile
+from .views import Custom500View
 
 
 urlpatterns = [
@@ -13,7 +13,6 @@ urlpatterns = [
 
     # django-oauth-toolkit
     path('o/', include('oauth2_provider.urls', namespace='oauth2_provider')),
-    path('nextcloud/profile/', nextcloud_profile),
 
     # juntagrico
     path('', include('juntagrico.urls')),
