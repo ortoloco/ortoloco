@@ -1,21 +1,19 @@
 """
 Login of other services with my.ortoloco, replayed as the services do it. See docs/login-clients.md.
 
-- Nextcloud (cloud.ortoloco.ch): OAuth2 with django-oauth-toolkit, profile and groups from /nextcloud/profile/
-- WordPress instances: OpenID Connect with the plugin "OpenID Connect Client", with django-oauth-toolkit (/o/) or with
-  django-oidc-provider (/openid/) until all instances are moved
+- Nextcloud (cloud.ortoloco.ch): OAuth2 with django-oauth-toolkit, profile and groups from /o/userinfo/
+- WordPress instances: OpenID Connect with the plugin "OpenID Connect Generic Client" and django-oauth-toolkit (/o/)
 """
+import base64
+import hashlib
 import json
-from io import StringIO
 from urllib.parse import parse_qs, urlparse
 
-import jwt
 from django.conf import settings
 from django.contrib.auth.models import Group, User
-from django.core.management import call_command
 from django.test import Client as TestClient
+from jwcrypto import jwk, jwt
 from oauth2_provider.models import get_application_model
-from oidc_provider.models import Client, ResponseType
 
 from ortoloco.tests import OrtolocoTestCase
 
@@ -54,7 +52,7 @@ class NextcloudLoginTests(LoginClientTestCase):
     """
     redirect_uri = 'https://cloud.ortoloco.ch/apps/sociallogin/custom_oauth2/my.ortoloco'
     client_secret = 'nextcloud-test-secret'
-    scope = 'nextcloud'
+    scope = 'openid profile email groups member_id'  # setting of Social Login
 
     @classmethod
     def setUpTestData(cls):
@@ -66,13 +64,21 @@ class NextcloudLoginTests(LoginClientTestCase):
             client_secret=cls.client_secret,
             hash_client_secret=True,
             user=cls.admin.user,
-            redirect_uris='https://cloud.ortoloco.ch/index.php/apps/sociallogin/custom_oauth2/my.ortoloco '
-                          + cls.redirect_uri,
+            redirect_uris=cls.redirect_uri,
             client_type=Application.CLIENT_CONFIDENTIAL,
             authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
             skip_authorization=True,
-            algorithm=Application.NO_ALGORITHM,
+            algorithm=Application.RS256_ALGORITHM,  # needed for the scope openid
         )
+        # member id and user id must differ to notice a mix-up
+        User.objects.create_user('without_member')
+        cls.nextcloud_member = cls.create_member('nextcloud@example.org')
+        cls.nextcloud_member.user.groups.add(Group.objects.get(name='Betriebsgruppe'))
+
+    def setUp(self):
+        super().setUp()
+        self.assertNotEqual(self.nextcloud_member.pk, self.nextcloud_member.user.pk)
+        self.client.force_login(self.nextcloud_member.user)
 
     def authorize(self):
         # without PKCE (code_challenge), like Social Login
@@ -96,23 +102,35 @@ class NextcloudLoginTests(LoginClientTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return json.loads(response.content)
 
+    def get_userinfo(self, token):
+        # profile url of Social Login
+        response = self.client.get('/o/userinfo/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
     def test_login(self):
         token = self.get_token(self.authorize())
-        self.assertEqual(token['scope'], 'nextcloud')
-        response = self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
-        self.assertEqual(response.status_code, 200)
-        profile = json.loads(response.content)
-        self.assertEqual(profile['email'], self.member.email)
-        self.assertEqual(profile['displayName'], f'{self.member.first_name} {self.member.last_name}')
-        # Nextcloud maps the groups from "roles"
-        self.assertEqual(profile['roles'], ['Betriebsgruppe'])
+        self.assertEqual(token['scope'], self.scope)
+        userinfo = self.get_userinfo(token)
+        member = self.nextcloud_member
+        # Social Login (custom OAuth2) takes "id" before "sub": the accounts in Nextcloud are named after the member id
+        self.assertEqual(userinfo['id'], member.pk)
+        self.assertEqual(userinfo['sub'], str(member.user.pk))
+        self.assertEqual(userinfo['email'], member.email)
+        # display name claim
+        self.assertEqual(userinfo['name'], f'{member.first_name} {member.last_name}')
+        # groups claim
+        self.assertEqual(userinfo['groups'], ['Betriebsgruppe'])
+
+    def test_without_member_id_scope(self):
+        # without the scope member_id there is no "id": Social Login would take "sub" and mix up the accounts
+        self.scope = 'openid profile email groups'
+        self.assertNotIn('id', self.get_userinfo(self.get_token(self.authorize())))
 
     def test_login_without_scope(self):
         self.scope = None
         token = self.get_token(self.authorize())
-        self.assertEqual(token['scope'], 'nextcloud')
-        response = self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION=f'Bearer {token["access_token"]}')
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(token['scope'], 'openid')
 
     def test_pkce_not_required(self):
         # Social Login does not send a code_challenge: PKCE_REQUIRED (default True) must stay False
@@ -127,34 +145,10 @@ class NextcloudLoginTests(LoginClientTestCase):
         })
         self.assertEqual(response.status_code, 401)
 
-    def test_userinfo_instead_of_profile(self):
-        # possible replacement of /nextcloud/profile/: same account ids, as Social Login (OAuth2) uses "id" before "sub"
-        self.application.algorithm = self.application.RS256_ALGORITHM
-        self.application.save()
-        self.scope = 'openid profile email groups member_id'
-        # member id and user id must differ to notice a mix-up
-        User.objects.create_user('without_member')
-        member = self.create_member('other@example.org')
-        member.user.groups.add(Group.objects.get(name='Betriebsgruppe'))
-        self.assertNotEqual(member.pk, member.user.pk)
-        self.client.force_login(member.user)
-
-        token = self.get_token(self.authorize())
-        header = {'HTTP_AUTHORIZATION': f'Bearer {token["access_token"]}'}
-        # scope nextcloud is only needed for the profile
-        self.assertEqual(self.client.get('/nextcloud/profile/', **header).status_code, 403)
-        userinfo = self.client.get('/o/userinfo/', **header).json()
-        self.assertEqual(userinfo['id'], member.pk)
-        self.assertEqual(userinfo['sub'], str(member.user.pk))
-        self.assertEqual(userinfo['email'], member.email)
-        self.assertEqual(userinfo['name'], f'{member.first_name} {member.last_name}')
-        self.assertEqual(userinfo['groups'], ['Betriebsgruppe'])
-
-    def test_token_for_profile_only(self):
+    def test_token_is_no_login(self):
         # an access token must not log in on other pages: services could act as their users
         token = self.get_token(self.authorize())
         header = {'HTTP_AUTHORIZATION': f'Bearer {token["access_token"]}'}
-        self.assertEqual(self.client.get('/nextcloud/profile/', **header).status_code, 200)
         self.assertEqual(self.client.get('/my/profile', **header).status_code, 302)
         self.assertEqual(self.client.get('/admin/', **header).status_code, 302)
         self.client.post('/accounts/login/', {'username': 'x', 'password': 'x'}, **header)
@@ -162,135 +156,23 @@ class NextcloudLoginTests(LoginClientTestCase):
 
     def test_invalid_token(self):
         self.client.logout()
-        self.assertEqual(
-            self.client.get('/nextcloud/profile/', HTTP_AUTHORIZATION='Bearer invalid').status_code, 403)
-        self.assertEqual(self.client.get('/nextcloud/profile/').status_code, 403)
+        self.assertEqual(self.client.get('/o/userinfo/', HTTP_AUTHORIZATION='Bearer invalid').status_code, 401)
+        self.assertEqual(self.client.get('/o/userinfo/').status_code, 401)
 
     def test_unknown_redirect_uri(self):
         response = self.client.get('/o/authorize/', {
             'response_type': 'code', 'client_id': self.application.client_id,
-            'redirect_uri': 'https://evil.example.org/', 'scope': 'nextcloud',
+            'redirect_uri': 'https://evil.example.org/', 'scope': self.scope,
         })
         self.assertNotEqual(response.status_code, 302)
 
 
 class WordPressOpenIDConnectTests(LoginClientTestCase):
     """
-    WordPress plugin "OpenID Connect Client" (daggerhart-openid-connect-generic).
-    Client in the admin as in docs/login-clients.md.
-    """
-    redirect_uri = 'https://wptest.ortoloco.ch/wp-admin/admin-ajax.php?action=openid-connect-authorize'
-    client_secret = 'wordpress-test-secret'
-    post_logout_redirect_uri = 'https://wptest.ortoloco.ch/'
-    scope = 'openid email profile'  # setting of the plugin
-
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        call_command('creatersakey')  # done once on the server
-        cls.oidc_client = Client.objects.create(
-            name='wptest', client_id='wordpress-test-client', client_secret=cls.client_secret,
-            client_type='confidential', jwt_alg='RS256', require_consent=False, reuse_consent=True,
-            _redirect_uris=cls.redirect_uri, _post_logout_redirect_uris=cls.post_logout_redirect_uri,
-        )
-        cls.oidc_client.response_types.add(ResponseType.objects.get(value='code'))
-
-    def test_discovery(self):
-        # endpoints configured in the plugin
-        response = self.client.get('/openid/.well-known/openid-configuration')
-        self.assertEqual(response.status_code, 200)
-        config = json.loads(response.content)
-        self.assertEqual(config['issuer'], f'{SITE}/openid')
-        self.assertEqual(config['authorization_endpoint'], f'{SITE}/openid/authorize')
-        self.assertEqual(config['token_endpoint'], f'{SITE}/openid/token')
-        self.assertEqual(config['userinfo_endpoint'], f'{SITE}/openid/userinfo')
-        self.assertEqual(config['jwks_uri'], f'{SITE}/openid/jwks')
-
-    def authorize(self):
-        response = self.client.get('/openid/authorize', {
-            'response_type': 'code', 'client_id': self.oidc_client.client_id,
-            'redirect_uri': self.redirect_uri, 'scope': self.scope, 'state': 'wp-state',
-        })
-        # require_consent=False: no consent page, directly back to WordPress
-        self.assertEqual(response.status_code, 302)
-        location = response['Location']
-        self.assertTrue(location.startswith(self.redirect_uri.split('?')[0]), location)
-        params = query(location)
-        self.assertEqual(params['state'], 'wp-state')
-        return params['code']
-
-    def get_tokens(self, code):
-        self.client.logout()  # the token request comes from the WordPress server
-        response = self.client.post('/openid/token', {
-            'grant_type': 'authorization_code', 'code': code, 'redirect_uri': self.redirect_uri,
-            'client_id': self.oidc_client.client_id, 'client_secret': self.client_secret,
-        })
-        self.assertEqual(response.status_code, 200, response.content)
-        return json.loads(response.content)
-
-    def test_login(self):
-        tokens = self.get_tokens(self.authorize())
-
-        # id token signed with RS256, verifiable with the keys of the jwks endpoint
-        jwks = jwt.PyJWKSet.from_json(self.client.get('/openid/jwks').content.decode())
-        header = jwt.get_unverified_header(tokens['id_token'])
-        self.assertEqual(header['alg'], 'RS256')
-        key = next(key for key in jwks.keys if key.key_id == header['kid'])
-        id_token = jwt.decode(
-            tokens['id_token'], key=key, algorithms=['RS256'], audience=self.oidc_client.client_id, issuer=f'{SITE}/openid',
-        )
-        self.assertEqual(id_token['sub'], str(self.member.user.id))
-
-        # user info of the plugin scopes
-        response = self.client.get('/openid/userinfo', HTTP_AUTHORIZATION=f'Bearer {tokens["access_token"]}')
-        self.assertEqual(response.status_code, 200)
-        userinfo = json.loads(response.content)
-        self.assertEqual(userinfo['sub'], id_token['sub'])
-        self.assertEqual(userinfo['email'], self.member.email)
-        self.assertEqual(userinfo['given_name'], self.member.first_name)
-        self.assertEqual(userinfo['family_name'], self.member.last_name)
-        self.assertEqual(userinfo['name'], f'{self.member.first_name} {self.member.last_name}')
-
-    def test_groups_scope(self):
-        # groups are only sent if a client requests the scope "groups"
-        self.scope = 'openid email profile groups'
-        tokens = self.get_tokens(self.authorize())
-        response = self.client.get('/openid/userinfo', HTTP_AUTHORIZATION=f'Bearer {tokens["access_token"]}')
-        self.assertEqual(json.loads(response.content)['groups'], ['Betriebsgruppe'])
-
-    def test_wrong_secret(self):
-        code = self.authorize()
-        self.client.logout()
-        response = self.client.post('/openid/token', {
-            'grant_type': 'authorization_code', 'code': code, 'redirect_uri': self.redirect_uri,
-            'client_id': self.oidc_client.client_id, 'client_secret': 'wrong',
-        })
-        self.assertEqual(response.status_code, 400)
-
-    def test_end_session(self):
-        # logout in WordPress also logs out of my.ortoloco and returns to WordPress
-        tokens = self.get_tokens(self.authorize())
-        self.client.force_login(self.member.user)
-        response = self.client.get('/openid/end-session', {
-            'id_token_hint': tokens['id_token'], 'post_logout_redirect_uri': self.post_logout_redirect_uri,
-        })
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response['Location'], self.post_logout_redirect_uri)
-        self.assertNotIn('_auth_user_id', self.client.session)
-
-    def test_logout_page_needs_post(self):
-        # /logout/ of juntagrico (django) only logs out with POST: a link or redirect to it fails with 405,
-        # therefore WordPress must use /openid/end-session as end session endpoint
-        self.assertEqual(self.client.get('/logout/').status_code, 405)
-        self.assertIn('_auth_user_id', self.client.session)
-
-
-class WordPressOAuthToolkitTests(LoginClientTestCase):
-    """
-    WordPress plugin "OpenID Connect Client" with django-oauth-toolkit.
+    WordPress plugin "OpenID Connect Generic Client" (daggerhart-openid-connect-generic) with django-oauth-toolkit.
     Application in the admin as in docs/login-clients.md.
     """
-    redirect_uri = WordPressOpenIDConnectTests.redirect_uri
+    redirect_uri = 'https://wptest.ortoloco.ch/wp-admin/admin-ajax.php?action=openid-connect-authorize'
     client_id = 'wordpress-test-client'
     client_secret = 'wordpress-test-secret'
     post_logout_redirect_uri = 'https://wptest.ortoloco.ch/'
@@ -298,14 +180,6 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        # same client in django-oidc-provider, to compare
-        call_command('creatersakey', stdout=StringIO())
-        cls.oidc_client = Client.objects.create(
-            name='wptest', client_id=cls.client_id, client_secret=cls.client_secret,
-            client_type='confidential', jwt_alg='RS256', require_consent=False, reuse_consent=True,
-            _redirect_uris=cls.redirect_uri, _post_logout_redirect_uris=cls.post_logout_redirect_uri,
-        )
-        cls.oidc_client.response_types.add(ResponseType.objects.get(value='code'))
         Application = get_application_model()
         application = Application(
             name='wptest', client_id=cls.client_id, client_secret=cls.client_secret, hash_client_secret=True,
@@ -316,6 +190,8 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
         )
         application.full_clean()
         application.save()
+        cls.member.confirmed = True  # email confirmed with the link in the confirmation mail
+        cls.member.save()
 
     def login(self, scope='openid email profile', **params):
         response = self.client.get('/o/authorize/', {
@@ -343,6 +219,16 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
         self.assertEqual(response.status_code, 200)
         return json.loads(response.content)
 
+    def verified_id_token(self, tokens):
+        # as WordPress: signature with the key from the jwks endpoint, issuer and audience
+        keys = jwk.JWKSet.from_json(self.client.get('/o/.well-known/jwks.json').content.decode())
+        id_token = jwt.JWT(
+            jwt=tokens['id_token'], key=keys, algs=['RS256'], expected_type='JWS',
+            check_claims={'iss': f'{SITE}/o', 'aud': self.client_id, 'exp': None},
+        )
+        self.assertEqual(id_token.token.jose_header['alg'], 'RS256')
+        return json.loads(id_token.claims)
+
     def test_discovery(self):
         config = self.client.get('/o/.well-known/openid-configuration').json()
         self.assertEqual(config['issuer'], f'{SITE}/o')
@@ -353,14 +239,7 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
         self.assertEqual(config['end_session_endpoint'], f'{SITE}/o/logout/')
 
     def test_login(self):
-        tokens = self.login(nonce='wp-nonce')
-        jwks = jwt.PyJWKSet.from_json(self.client.get('/o/.well-known/jwks.json').content.decode())
-        header = jwt.get_unverified_header(tokens['id_token'])
-        self.assertEqual(header['alg'], 'RS256')
-        key = next(key for key in jwks.keys if key.key_id == header['kid'])
-        id_token = jwt.decode(
-            tokens['id_token'], key=key, algorithms=['RS256'], audience=self.client_id, issuer=f'{SITE}/o',
-        )
+        id_token = self.verified_id_token(self.login(nonce='wp-nonce'))
         self.assertEqual(id_token['nonce'], 'wp-nonce')
         self.assertEqual(id_token['sub'], str(self.member.user.id))
         self.assertEqual(id_token['email'], self.member.email)
@@ -368,36 +247,61 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
         self.assertNotIn('groups', id_token)
         self.assertNotIn('id', id_token)
 
-    def test_same_userinfo_as_oidc_provider(self):
-        # WordPress recognizes existing accounts by these values, they must not change when moving an instance
-        scope = 'openid email profile groups'
-        new = self.userinfo(self.login(scope))
+    def test_userinfo(self):
+        # WordPress recognizes accounts by sub (user id) and fills in the user with these claims
+        self.assertEqual(self.userinfo(self.login('openid email profile groups')), {
+            'sub': str(self.member.user.id),
+            'name': f'{self.member.first_name} {self.member.last_name}',
+            'given_name': self.member.first_name,
+            'family_name': self.member.last_name,
+            'email': self.member.email,
+            'email_verified': True,
+            'groups': ['Betriebsgruppe'],
+        })
+
+    def test_email_verified(self):
+        # the plugin links existing WordPress accounts by email only if email_verified is true ("Link Existing Users")
+        self.assertIs(self.verified_id_token(self.login())['email_verified'], True)
+        # a changed email is unconfirmed until the link in the confirmation mail is opened, the member stays logged in
+        self.member.email = 'changed@example.org'
+        self.member.save()
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.confirmed)
         self.client.force_login(self.member.user)
-        response = self.client.get('/openid/authorize', {
-            'response_type': 'code', 'client_id': self.client_id, 'redirect_uri': self.redirect_uri, 'scope': scope,
-        })
-        response = self.client.post('/openid/token', {
-            'grant_type': 'authorization_code', 'code': query(response['Location'])['code'],
-            'redirect_uri': self.redirect_uri, 'client_id': self.client_id, 'client_secret': self.client_secret,
-        })
-        self.client.logout()
-        old = self.userinfo(json.loads(response.content), '/openid/userinfo')
-        del old['nickname']  # not used
-        self.assertEqual(new, old)
-        self.assertEqual(new['groups'], ['Betriebsgruppe'])
+        tokens = self.login()
+        self.assertIs(self.verified_id_token(tokens)['email_verified'], False)
+        self.assertIs(self.userinfo(tokens)['email_verified'], False)
 
     def test_groups_in_id_token(self):
         # Nextcloud Social Login reads the groups of OpenID Connect providers from the id token
-        tokens = self.login('openid email profile groups')
-        id_token = jwt.decode(tokens['id_token'], options={'verify_signature': False})
+        id_token = self.verified_id_token(self.login('openid email profile groups'))
         self.assertEqual(id_token['groups'], ['Betriebsgruppe'])
 
     def test_token_is_no_login(self):
         tokens = self.login()
         header = {'HTTP_AUTHORIZATION': f'Bearer {tokens["access_token"]}'}
-        for url, code in (('/my/profile', 302), ('/admin/', 302), ('/nextcloud/profile/', 403)):
+        for url, code in (('/my/profile', 302), ('/admin/', 302)):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url, **header).status_code, code)
+
+    def test_pkce(self):
+        # plugin setting "Use PKCE": optional, checked when sent
+        verifier = 'wordpress-pkce-verifier-' * 3
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        for code_verifier, status in ((verifier, 200), ('wrong-verifier-' * 4, 400)):
+            with self.subTest(status=status):
+                self.client.force_login(self.member.user)
+                response = self.client.get('/o/authorize/', {
+                    'response_type': 'code', 'client_id': self.client_id, 'redirect_uri': self.redirect_uri,
+                    'scope': 'openid', 'code_challenge': challenge, 'code_challenge_method': 'S256',
+                })
+                self.client.logout()
+                response = self.client.post('/o/token/', {
+                    'grant_type': 'authorization_code', 'code': query(response['Location'])['code'],
+                    'redirect_uri': self.redirect_uri, 'client_id': self.client_id,
+                    'client_secret': self.client_secret, 'code_verifier': code_verifier,
+                })
+                self.assertEqual(response.status_code, status)
 
     def test_wrong_secret(self):
         response = self.client.get('/o/authorize/', {
@@ -422,3 +326,9 @@ class WordPressOAuthToolkitTests(LoginClientTestCase):
             'id_token_hint': tokens['id_token'], 'post_logout_redirect_uri': 'https://evil.example.org/',
         })
         self.assertEqual(response.status_code, 400)
+
+    def test_logout_page_needs_post(self):
+        # /logout/ of juntagrico (django) only logs out with POST: a link or redirect to it fails with 405,
+        # therefore WordPress must use /o/logout/ as end session endpoint
+        self.assertEqual(self.client.get('/logout/').status_code, 405)
+        self.assertIn('_auth_user_id', self.client.session)
