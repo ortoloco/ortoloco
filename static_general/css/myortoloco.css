@@ -1,39 +1,489 @@
-.juntagrico_logo {
-    background: url(/static/img/myortoloco.png) 0 0px; 
-    background-repeat: no-repeat;
-    background-position: left center; 
-    display: inline-block;
-    width: 580px;
-    height: 161px;
+/*
+ * my.ortoloco im Design von www.ortoloco.ch:
+ * grüne Seitenleiste mit Erbsen-Logo, Schrift Selecta, Grün #00b45a, Buttons als Pillen.
+ * Wird nach juntagrico.css geladen (STYLES in settings.py) und überschreibt dessen Werte.
+ */
+
+@font-face {
+    font-family: 'Selecta';
+    src: url('../fonts/Selecta-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
 }
 
-.content h1 {
-    color: #000000;
-    font-size: 30pt;
+@font-face {
+    font-family: 'Selecta';
+    src: url('../fonts/Selecta-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-display: swap;
 }
 
-.content h2 {
-    color: #000000;
-    font-size: 22.5pt;
+/* Arial im Format von Selecta, solange die Schrift lädt */
+@font-face {
+    font-family: 'Selecta Fallback';
+    src: local('Arial');
+    ascent-override: 87.91%;
+    descent-override: 23.2%;
+    line-gap-override: 0%;
+    size-adjust: 103.53%;
 }
 
-.content h3 {
-    color: #000000;
-    font-size: 17.55pt;
-    margin-bottom: 0;
+:root {
+    --oooo-green: #00b45a;
+    --oooo-green-rgb: 0, 180, 90;
+    --oooo-green-dark: #00994d;
+    --oooo-black: #000000dd;
+    --oooo-gray: #bbb;
+    --oooo-font: 'Selecta', 'Selecta Fallback', Arial, sans-serif;
+    --oooo-sidebar-width: 320px;
+    --oooo-logo-height: 132px;
+    --oooo-gap: 36px;
 }
 
-.content h4 {
-    color: #000000;
-    font-size: 15pt;
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    :root {
+        --oooo-sidebar-width: 260px;
+        --oooo-gap: 28px;
+    }
+
+    .main-menu {
+        font-size: 20px !important;
+    }
 }
 
-.content h5 {
-    color: #000000;
-    font-size: 12.45pt;
+/* Schrift und Farben */
+
+html, body {
+    font-family: var(--oooo-font);
+    color: var(--oooo-black);
+    background-color: #fff;
+    font-size: 17px;
+    line-height: 1.3;
+    letter-spacing: .01em;
 }
 
-.content h6 {
-    color: #000000;
-    font-size: 10pt;
+h1, h2, h3, h4, h5, h6,
+.main-menu, .admin-menu, ul.sub-menu,
+.subscription-bundle h2, .cc-window, .tooltip, .popover, .dropdown-menu {
+    font-family: var(--oooo-font);
+    font-weight: 400;
+}
+
+b, strong, th.font-weight-bold, .primary-member, .total-footer th {
+    font-weight: 700;
+}
+
+a, .btn-link {
+    color: var(--oooo-green);
+}
+
+a:hover, a:focus, .btn-link:hover, .btn-link:focus {
+    color: var(--oooo-black);
+}
+
+#managementlist a:not(.btn), #filter a:not(.btn) {
+    color: var(--oooo-green-dark);
+}
+
+.text-success, .details-control, .shown .details-control {
+    color: var(--oooo-green) !important;
+}
+
+.bg-success, .badge-success {
+    background-color: var(--oooo-green) !important;
+}
+
+.border-success {
+    border-color: var(--oooo-green) !important;
+}
+
+/* Titel */
+
+.page-title h3 {
+    color: var(--oooo-black);
+    font-size: 36px;
+    line-height: 1;
+    margin-bottom: 30px;
+}
+
+.content h1 { font-size: 36px; line-height: 1; }
+.content h2 { font-size: 30px; line-height: 1.1; }
+.content h3, .allcontent .content h3 { font-size: 26px; line-height: 1.1; color: var(--oooo-black); margin-bottom: 15px; }
+.content h4 { font-size: 22px; }
+.content h5 { font-size: 18px; }
+.content h6 { font-size: 15px; }
+
+/* Buttons: Pillen mit Rand wie auf ortoloco.ch */
+
+.btn {
+    border-radius: 66px;
+    border-width: 2px;
+    padding: .25em .9em;
+    font-size: 15px;
+    line-height: 1.3;
+}
+
+.btn-sm, .btn-group-sm > .btn {
+    padding: .15em .7em;
+    font-size: 14px;
+}
+
+.btn-lg, .btn-group-lg > .btn {
+    font-size: 22px;
+    padding: .25em 1em;
+}
+
+.btn-link {
+    border-radius: 0;
+}
+
+.btn-group > .btn:not(:first-child), .input-group > .input-group-append > .btn {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.btn-group > .btn:not(:last-child):not(.dropdown-toggle), .input-group > .input-group-prepend > .btn {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.btn-primary, .btn-success {
+    color: #fff;
+    background-color: var(--oooo-green);
+    border-color: var(--oooo-green);
+}
+
+.btn-primary:hover, .btn-success:hover,
+.btn-primary:focus, .btn-success:focus,
+.btn-primary:not(:disabled):not(.disabled):active, .btn-success:not(:disabled):not(.disabled):active,
+.btn-primary:not(:disabled):not(.disabled).active, .btn-success:not(:disabled):not(.disabled).active {
+    color: var(--oooo-green);
+    background-color: #fff;
+    border-color: var(--oooo-green);
+}
+
+.btn-primary.disabled, .btn-primary:disabled, .btn-success.disabled, .btn-success:disabled {
+    color: #fff;
+    background-color: var(--oooo-green);
+    border-color: var(--oooo-green);
+}
+
+.btn-outline-primary, .btn-outline-success {
+    color: var(--oooo-green);
+    background-color: #fff;
+    border-color: var(--oooo-green);
+}
+
+.btn-outline-primary:hover, .btn-outline-success:hover,
+.btn-outline-primary:not(:disabled):not(.disabled):active, .btn-outline-success:not(:disabled):not(.disabled):active,
+.btn-outline-primary:not(:disabled):not(.disabled).active, .btn-outline-success:not(:disabled):not(.disabled).active {
+    color: #fff;
+    background-color: var(--oooo-green);
+    border-color: var(--oooo-green);
+}
+
+.btn-outline-secondary {
+    color: var(--oooo-black);
+    border-color: var(--oooo-black);
+}
+
+.btn-outline-secondary:hover {
+    color: #fff;
+    background-color: var(--oooo-black);
+}
+
+.btn:focus, .btn.focus, .form-control:focus, .custom-select:focus, .custom-control-input:focus ~ .custom-control-label::before {
+    box-shadow: 0 0 0 .2rem rgba(var(--oooo-green-rgb), .3);
+}
+
+.form-control:focus, .custom-select:focus {
+    border-color: var(--oooo-green);
+}
+
+.custom-control-input:checked ~ .custom-control-label::before {
+    background-color: var(--oooo-green);
+    border-color: var(--oooo-green);
+}
+
+.page-item.active .page-link {
+    background-color: var(--oooo-green);
+    border-color: var(--oooo-green);
+}
+
+.page-link {
+    color: var(--oooo-green);
+}
+
+/* Navigation */
+
+.nav-link, .nav-link:focus, .nav-link.yellow, .nav-link.yellow:focus {
+    color: var(--oooo-black);
+}
+
+.nav-link:hover, .nav-link.yellow:hover, .nav-link.active:hover {
+    color: #fff;
+}
+
+.nav-link.active, .nav-link.active:focus {
+    color: var(--oooo-black);
+    position: relative;
+}
+
+/* Punkt vor dem aktiven Eintrag */
+.main-menu > .nav-item > .nav-link.active::before,
+.admin-menu > .nav-item > .nav-link.active::before {
+    content: "●";
+    position: absolute;
+    left: -.85em;
+    font-size: .8em;
+}
+
+.main-menu {
+    font-size: 24px;
+}
+
+.main-menu li a, .admin-menu li a {
+    padding-top: 1px;
+    padding-bottom: 1px;
+    margin-top: 0;
+    line-height: 1.15;
+}
+
+.main-menu .btn-link {
+    font-size: inherit;
+    padding: 1px 0 !important;
+    border: 0;
+}
+
+.main-menu-small, .admin-menu, ul.sub-menu {
+    font-size: 16px;
+}
+
+ul.sub-menu {
+    padding-left: 0;
+    margin: 2px 0 6px;
+}
+
+.main-menu h5, .admin-menu h5, .sidebar h5 {
+    font-size: 15px;
+    margin: 0 0 6px;
+}
+
+.main-menu.separator, .main-menu .separator {
+    height: 0;
+    border-top: 2px solid var(--oooo-black);
+    margin: 10px 0 6px;
+}
+
+.admin-menu-title h5 {
+    border-top: 2px solid var(--oooo-black);
+    padding-top: 10px;
+    margin-top: 10px;
+}
+
+.sidebar .text-muted, .main-menu .text-muted {
+    color: rgba(0, 0, 0, .55) !important;
+}
+
+.sidebar hr {
+    border-top: 2px solid var(--oooo-black);
+}
+
+/* Seitenleiste auf grossen Bildschirmen: grün, ganze Höhe, mit dem Logo oben */
+
+@media (min-width: 768px) {
+    body {
+        padding-left: var(--oooo-sidebar-width);
+    }
+
+    /* grüne Fläche auch auf Seiten ohne Menü, z.B. beim Anmelden */
+    body::before {
+        content: "";
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 1029;
+        width: var(--oooo-sidebar-width);
+        background-color: var(--oooo-green);
+    }
+
+    .page-container {
+        padding: 0 var(--oooo-gap);
+        margin-left: 0;
+    }
+
+    .page-container > .logo-row.row {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 1031;
+        width: var(--oooo-sidebar-width);
+        height: var(--oooo-logo-height);
+        margin: 0;
+        background-color: var(--oooo-green);
+    }
+
+    .logo-row .logo-col {
+        padding: 0;
+        height: 100%;
+    }
+
+    .logo-row a {
+        display: block;
+        height: 100%;
+    }
+
+    .juntagrico_logo {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: url('../img/ortoloco_logo_dark.svg') no-repeat 10px 22px / 220px auto;
+    }
+
+    .page-container > .headerspace.row {
+        display: none !important;
+    }
+
+    .page-container > .all-page-title.row {
+        padding-top: 50px;
+    }
+
+    .page-title.offset-md-3 {
+        margin-left: 0;
+    }
+
+    .sidebar-large {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 1030;
+        width: var(--oooo-sidebar-width);
+        max-width: none;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: var(--oooo-logo-height) var(--oooo-gap) var(--oooo-gap);
+        background-color: var(--oooo-green);
+    }
+
+    .sidebar-large .main-menu {
+        border-top: 2px solid var(--oooo-black);
+        padding-top: 10px;
+    }
+
+    .content-container {
+        max-width: 100%;
+    }
+}
+
+/* kleine Bildschirme: weisse Kopfzeile mit grünem Logo und grünem Menü */
+
+@media (max-width: 767.98px) {
+    .page-container {
+        padding: 0 20px;
+    }
+
+    .page-container > div.row {
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    .page-container > div.footer.row {
+        margin-top: 40px;
+        margin-bottom: 30px;
+    }
+
+    .page-container > div.row.d-md-none {
+        position: sticky;
+        top: 0;
+        z-index: 1030;
+        background-color: #fff;
+        margin: 0 -20px 20px;
+    }
+
+    .navbar {
+        padding: 12px 20px;
+    }
+
+    .navbar-brand {
+        width: 150px;
+        height: 54px;
+        padding: 0;
+        overflow: hidden;
+        color: transparent !important;
+        text-indent: -999px;
+        background: url('../img/ortoloco_logo_green.svg') no-repeat left center / contain;
+    }
+
+    .navbar-toggler {
+        color: var(--oooo-green);
+        font-size: 36px;
+        padding: 0;
+        border: 0;
+    }
+
+    .navbar-collapse {
+        flex-basis: auto;
+        width: calc(100% + 40px);
+        margin: 12px -20px -12px;
+        padding: 10px 40px 20px;
+        background-color: var(--oooo-green);
+        max-height: calc(100vh - 78px);
+        overflow-y: auto;
+    }
+
+    .navbar-collapse .main-menu {
+        font-size: 28px;
+    }
+
+    .navbar-collapse .main-menu-small, .navbar-collapse .admin-menu {
+        font-size: 18px;
+    }
+
+    .page-title h3 {
+        font-size: 29px;
+        margin-bottom: 20px;
+    }
+
+    .footer .sidebar {
+        border-top: 2px solid var(--oooo-black);
+        padding-top: 20px;
+    }
+
+    .footer .nav-link:hover {
+        color: var(--oooo-green);
+    }
+}
+
+/* Tabellen und Diverses */
+
+#filter-table th, #filter-table_wrapper > div.table-sticky-row {
+    background-color: #fff;
+}
+
+.table th, .table td {
+    border-color: #ddd;
+}
+
+.cc-window {
+    background-color: #fff;
+    border-top: 2px solid var(--oooo-green);
+    color: var(--oooo-black);
+}
+
+.cc-window a:not(.btn) {
+    color: var(--oooo-green);
+}
+
+.cc-btn.btn {
+    font-size: 15px;
+}
+
+.subscription-order .btn {
+    border-radius: 66px;
+}
+
+.alert {
+    border-radius: 0;
 }
