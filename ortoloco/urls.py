@@ -19,6 +19,9 @@ urlpatterns = [
         'oauth2_provider',
     ), namespace='oauth2_provider')),
 
+    # juntagrico-mfa
+    path('', include('juntagrico_mfa.urls')),
+
     # juntagrico
     path('', include('juntagrico.urls')),
     path('impersonate/', include('impersonate.urls')),

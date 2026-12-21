@@ -75,6 +75,20 @@ Superusers may impersonate everybody, all others only users without staff status
 or coordinated areas. In the admin (`/admin/`) only superusers impersonate, everybody else stays themselves
 (`ortoloco.middleware.AdminImpersonateMiddleware`). Superusers also need the group `impersonators`.
 
+Two-factor authentication
+-------------------------
+[juntagrico-mfa](https://github.com/juntagrico/juntagrico-mfa), `JUNTAGRICO_MFA` in settings.py: members can set up
+passkeys, an authenticator app and backup codes on "Anmeldung & Sicherheit" (`/my/mfa/`), the start page invites them.
+It is voluntary for now, `required_for` makes it mandatory (e.g. `{'staff': True, 'groups': True}`).
+
+- Lost access: superusers reset the methods of an account in the admin, "Zwei-Faktor-Anmeldungen". Check first that
+  the request really comes from the member.
+- The account of the garden computer ("Listen Drucken.bat") must never set up a method nor be covered by
+  `required_for`: the script only knows the password.
+- Passkeys belong to the domain my.ortoloco.ch. They are disabled on staging and with `JUNTAGRICO_DEBUG`: accounts of
+  a copied database that only have passkeys log in with their password there.
+- Nextcloud and WordPress log in through my.ortoloco, so the second factor protects them too.
+
 Login of other services
 -----------------------
 Nextcloud (OAuth2) and the WordPress instances (OpenID Connect) log in with my.ortoloco,
