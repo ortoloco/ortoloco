@@ -84,9 +84,12 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'juntagrico.middleware.RequirePasswordChangeMiddleware',
+    'django_otp.middleware.OTPMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'ortoloco.middleware.AdminImpersonateMiddleware',
+    # after OTPMiddleware and AdminImpersonateMiddleware, before RequirePasswordChangeMiddleware
+    'juntagrico_mfa.middleware.MfaMiddleware',
+    'juntagrico.middleware.RequirePasswordChangeMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'debug_toolbar.middleware.DebugToolbarMiddleware',
     'django.contrib.sites.middleware.CurrentSiteMiddleware',
@@ -106,6 +109,7 @@ INSTALLED_APPS = (
     'juntagrico_billing',
     'juntagrico_pg',
     'juntagrico_webdav',
+    'juntagrico_mfa',  # before juntagrico, to extend its templates
     'juntagrico',
     'import_export',
     'impersonate',
@@ -118,6 +122,9 @@ INSTALLED_APPS = (
     'debug_toolbar',
     'oauth2_provider',
     'axes',
+    'django_otp',
+    'django_otp.plugins.otp_totp',
+    'django_otp_webauthn',
 )
 
 """
@@ -183,9 +190,26 @@ SERVER_EMAIL = "it@ortoloco.ch"
 """
 AUTHENTICATION_BACKENDS = (
     'axes.backends.AxesStandaloneBackend',
+    'juntagrico_mfa.backends.PasskeyBackend',
     'juntagrico.util.auth.AuthenticateWithEmail',
     'django.contrib.auth.backends.ModelBackend',
 )
+
+# two-factor authentication (juntagrico-mfa), see README
+JUNTAGRICO_MFA = {
+    # passkeys only work on the domain they were created on: not in development with a copy of the database
+    'passkey': not DEBUG,
+    'totp': True,  # authenticator app
+    'backup_codes': True,
+    # invite members without a method on the start page
+    'invitation': True,
+    # voluntary for now: nobody must set up a method
+    'required_for': {},
+}
+# changing the domain later makes all passkeys invalid
+OTP_WEBAUTHN_RP_ID = 'my.ortoloco.ch'
+OTP_WEBAUTHN_RP_NAME = 'ortoloco'
+OTP_WEBAUTHN_ALLOWED_ORIGINS = ['https://my.ortoloco.ch']
 
 """
     DB Settings
@@ -500,3 +524,5 @@ if os.environ.get('JUNTAGRICO_STAGING') == '1':
     ALLOWED_HOSTS.append('ortoloco-staging.juntagrico.science')
     EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
     STYLES['static'].append('css/staging.css')
+    # the passkeys in the copy of the production database only work on my.ortoloco.ch
+    JUNTAGRICO_MFA['passkey'] = False
